@@ -70,6 +70,20 @@ def _parse_results(results):
     return (int(total) if total == int(total) else total), result_type
 
 
+# 自訂報告最多抓幾頁（每頁 limit=500），避免異常情況下無限翻頁
+MAX_REPORT_PAGES = 20
+
+
+def _is_empty_insights_row(row: dict) -> bool:
+    """沒有花費、沒有曝光、也沒有任何轉換的列（請求 results 時 Meta 額外帶出的空列）。"""
+    try:
+        spend = float(row.get("spend") or 0)
+        impressions = int(float(row.get("impressions") or 0))
+    except (TypeError, ValueError):
+        return False
+    return spend == 0 and impressions == 0 and not row.get("actions") and not row.get("action_values")
+
+
 def _to_int(value) -> int:
     try:
         return int(float(value or 0))
@@ -408,12 +422,33 @@ async def get_custom_report(
 
             res = insights_response.json()
 
-        if "error" in res:
-            logger.error("[FB ASYNC] API Error (Report)")
-            return None
+            if "error" in res:
+                logger.error("[FB ASYNC] API Error (Report)")
+                return None
 
-        data = res.get("data", [])
-        logger.info(f"[FB ASYNC] Report: Level={level} Rows={len(data)}")
+            # 依 paging.next 抓完所有頁（原本只取第一頁，超過 limit 的列會被截掉）
+            data = list(res.get("data", []))
+            next_url = res.get("paging", {}).get("next")
+            pages = 1
+            while next_url and pages < MAX_REPORT_PAGES:
+                page = (await client.get(next_url, headers=headers)).json()
+                if "error" in page:
+                    logger.error("[FB ASYNC] API Error (Report paging)")
+                    return None
+                data.extend(page.get("data", []))
+                next_url = page.get("paging", {}).get("next")
+                pages += 1
+            if next_url:
+                logger.warning("[FB ASYNC] Report truncated at %d pages", MAX_REPORT_PAGES)
+
+        # 請求 results（成果）時，Meta 會連同期間內完全沒有投放的物件一起回傳（實測
+        # 行銷活動 21 → 288 列）。濾掉沒有花費、沒有曝光、也沒有任何轉換的空列，
+        # 結果與不請求 results 時一致（保留零曝光但有延遲歸因轉換的列）。
+        requested = set(api_fields.split(","))
+        if {"results", "spend", "impressions"} <= requested:
+            data = [row for row in data if not _is_empty_insights_row(row)]
+
+        logger.info(f"[FB ASYNC] Report: Level={level} Rows={len(data)} Pages={pages}")
 
         # 帳號層級不回傳 instagram_profile_visits：有要求時改用行銷活動層級加總補上
         if (
