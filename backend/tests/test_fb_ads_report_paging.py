@@ -1,10 +1,9 @@
-"""自訂報告：翻頁抓完所有列，以及請求 results 時濾掉 Meta 額外帶出的空列。"""
+"""自訂報告：依 paging.next 翻頁抓完所有列。"""
 from unittest.mock import MagicMock
 
 import pytest
 
 from modules.fb_ads import analytics_service
-from modules.fb_ads.analytics_service import _is_empty_insights_row
 
 
 def _resp(payload):
@@ -74,32 +73,3 @@ class TestPaging:
             {"https://graph/p2": {"error": {"message": "boom"}}},
         ))
         assert await _report("spend,impressions") is None
-
-
-@pytest.mark.unit
-class TestEmptyRowsWithResults:
-    DATA = {"data": [
-        _row("active", results=[{"indicator": "actions:link_click", "values": [{"value": "5"}]}]),
-        _row("idle", spend="0", impressions="0", results=[{"indicator": "actions:link_click"}]),
-        _row("late_conv", spend="0", impressions="0", actions=[{"action_type": "purchase", "value": "1"}]),
-    ]}
-
-    async def test_drops_rows_meta_adds_for_results(self, install):
-        install(_PagedClient(self.DATA))
-        rows = await _report("spend,impressions,purchases,results")
-        assert sorted(r["id"] for r in rows) == ["active", "late_conv"]
-
-    async def test_keeps_all_rows_when_results_not_requested(self, install):
-        install(_PagedClient(self.DATA))
-        rows = await _report("spend,impressions,purchases")
-        assert len(rows) == 3
-
-
-@pytest.mark.unit
-class TestIsEmptyRow:
-    def test_cases(self):
-        assert _is_empty_insights_row({"spend": "0", "impressions": "0"})
-        assert not _is_empty_insights_row({"spend": "1", "impressions": "0"})
-        assert not _is_empty_insights_row({"spend": "0", "impressions": "3"})
-        assert not _is_empty_insights_row({"spend": "0", "impressions": "0", "actions": [{"action_type": "purchase", "value": "1"}]})
-        assert not _is_empty_insights_row({"spend": "x", "impressions": "0"})
