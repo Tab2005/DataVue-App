@@ -81,10 +81,8 @@ METRICS_REGISTRY = {
     'cost_per_6_sec_video_view': {'source': 'calculated', 'depends_on': ['spend', 'video_6_sec_views']},
     'video_6_sec_view_rate': {'source': 'calculated', 'depends_on': ['video_6_sec_views', 'impressions']},
 
-    # --- Results（廣告管理員的「成果」）---
-    'results': {'source': 'direct', 'fb_field': 'results'},
-    'result_type': {'source': 'direct', 'fb_field': 'results'},
-    'cost_per_result': {'source': 'calculated', 'depends_on': ['spend', 'results']},
+    # 「成果」（results）暫不提供：同時請求 results 與 actions 時，Meta 會回傳期間內
+    # 沒有投放的所有物件（實測行銷活動 21 → 288 列），見 PR #25。
 
     # --- Messaging Metrics ---
     'messaging_first_reply': {'source': 'actions', 'action_type': 'onsite_conversion.messaging_first_reply'},
